@@ -102,6 +102,41 @@ def test_load_api_token(m_read):
     assert mozphab.conduit.load_api_token() == "x"
 
 
+def test_api_url_comes_from_the_repository():
+    mozphab.conduit.set_repo(Repo())
+
+    assert mozphab.conduit.api_url == "https://api_url", (
+        "The API URL should be the repository's."
+    )
+
+
+def test_api_url_defaults_to_mozilla_without_a_repository(monkeypatch):
+    monkeypatch.delenv("MOZPHAB_PHABRICATOR_URL", raising=False)
+    mozphab.conduit.set_repo(None)
+
+    assert mozphab.conduit.api_url == "https://phabricator.services.mozilla.com/api/", (
+        "Without a repository, Mozilla's Phabricator should be used."
+    )
+
+
+def test_api_url_can_be_overridden_without_a_repository(monkeypatch):
+    monkeypatch.setenv("MOZPHAB_PHABRICATOR_URL", "https://phab.example.com")
+    mozphab.conduit.set_repo(None)
+
+    assert mozphab.conduit.api_url == "https://phab.example.com/api/", (
+        "`MOZPHAB_PHABRICATOR_URL` should override the default."
+    )
+
+
+def test_api_url_must_be_https_without_a_repository(monkeypatch):
+    monkeypatch.setenv("MOZPHAB_PHABRICATOR_URL", "http://phab.example.com")
+    monkeypatch.setattr("mozphab.helpers.environment.HTTP_ALLOWED", False)
+    mozphab.conduit.set_repo(None)
+
+    with pytest.raises(exceptions.Error, match="Only https connections are allowed"):
+        _ = mozphab.conduit.api_url
+
+
 @pytest.mark.no_mock_token
 def test_load_api_token_from_env(monkeypatch):
     monkeypatch.setenv("MOZPHAB_PHABRICATOR_API_TOKEN", "api-token123")

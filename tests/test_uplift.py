@@ -23,6 +23,9 @@ from mozphab.commands.uplift import (
     attempt_link_assessment,
     build_assessment_linking_url,
     link_assessment,
+    list_trains,
+    list_trains_command,
+    uplift,
 )
 from mozphab.commits import Commit
 from mozphab.config import Config
@@ -499,3 +502,58 @@ def test_uplift_options_from_args():
         test_config,
     )
     assert options.open_browser, "`--open-browser` should override the config."
+
+
+def test_list_trains_needs_no_repository():
+    args = mozphab.parse_args(
+        ["uplift", "--list-trains"], Config(should_access_file=False)
+    )
+
+    assert args.func is list_trains_command, (
+        "`--list-trains` should only list the trains."
+    )
+    assert not args.needs_repo, (
+        "Listing the trains shouldn't need a repository, or commits to uplift."
+    )
+
+
+def test_uplift_still_needs_a_repository():
+    args = mozphab.parse_args(
+        ["uplift", "--train", "beta"], Config(should_access_file=False)
+    )
+
+    assert args.func is uplift, "Uplifting should still run `uplift`."
+    assert args.needs_repo, "Uplifting needs the repository holding the commits."
+
+
+@mock.patch("mozphab.commands.uplift.logger")
+def test_list_trains_lists_the_uplift_repositories(m_logger):
+    m_conduit = mock.Mock()
+    m_conduit.get_repositories_with_tag.return_value = [
+        {"fields": {"shortName": "firefox-beta"}},
+        {"fields": {"shortName": "firefox-release"}},
+    ]
+
+    list_trains(m_conduit)
+
+    assert [call.args[0] for call in m_logger.info.call_args_list] == [
+        "Available trains for uplift:",
+        "   - firefox-beta",
+        "   - firefox-release",
+    ], "Every uplift repository should be listed by its short name."
+
+
+@mock.patch("mozphab.mozphab.open_repository")
+@mock.patch("mozphab.mozphab.check_for_updates", new=mock.Mock(return_value=None))
+@mock.patch("mozphab.commands.uplift.list_trains")
+def test_main_lists_trains_without_opening_a_repository(
+    m_list_trains, m_open_repository, user_data
+):
+    config = Config(should_access_file=False)
+
+    mozphab.main(["uplift", "--list-trains"], config, is_development=True)
+
+    assert m_list_trains.call_count == 1, "The trains should be listed."
+    assert not m_open_repository.called, (
+        "Listing the trains shouldn't look for a repository."
+    )
